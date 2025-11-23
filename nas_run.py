@@ -9,12 +9,31 @@ from model_cnn import CNN
 # if __name__ == "__main__":
 
 parent = os.path.abspath('')
-if not os.path.exists(os.path.join(parent, 'outputs')):
-    os.mkdir(os.path.join(parent, 'outputs'))
-all_logs = [i for i in os.listdir(os.path.join(parent, 'outputs')) if 'log' in i]
-os.mkdir(os.path.join(parent, 'outputs', f'run_{len(all_logs)+1}'))
+outputs_dir = os.path.join(parent, 'outputs')
 
-device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+if not os.path.exists(outputs_dir):
+    os.mkdir(outputs_dir)
+
+# find existing run directories
+existing_runs = [
+    d for d in os.listdir(outputs_dir)
+    if d.startswith("run_") and os.path.isdir(os.path.join(outputs_dir, d))
+]
+
+run_id = len(existing_runs) + 1
+run_dir = os.path.join(outputs_dir, f"run_{run_id}")
+
+os.makedirs(run_dir, exist_ok=True) 
+all_logs = existing_runs
+if torch.backends.mps.is_available() and torch.backends.mps.is_built():
+    device = torch.device("mps")
+elif torch.cuda.is_available():
+    device = torch.device("cuda")
+else:
+    device = torch.device("cpu")
+
+print("Using device:", device)
+
 
 sys.stdout = open(os.path.join(parent, 'outputs', f'run_{len(all_logs)+1}', f'nas_run.log'), 'w')
 

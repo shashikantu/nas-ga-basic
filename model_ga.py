@@ -108,19 +108,38 @@ class GeneticAlgorithm:
                     break
             
             # Calculate model complexity penalty
-            num_params = sum(p.numel() for p in model.parameters())
-            complexity_penalty = num_params / 1e6  # Normalize
+            total_conv_params = 0
+            total_fc_params = 0
+            for layer in model.modules():
+                if isinstance(layer, nn.Conv2d):
+                    for param in layer.parameters():
+                        total_conv_params += param.numel()
+                elif isinstance(layer, nn.Linear):
+                    for param in layer.parameters():
+                        total_fc_params += param.numel()
 
-            del model, inputs, outputs, labels
-            torch.cuda.empty_cache()
-            
-            # Fitness = accuracy - lambda * complexity
+            conv_penalty_weight = 1e-6
+            fc_penalty_weight = 3e-7
+
             architecture.accuracy = best_acc
             architecture.best_epoch = best_epoch
-            architecture.fitness = best_acc - 0.01 * complexity_penalty
+            architecture.fitness = (
+                best_acc
+                - conv_penalty_weight * total_conv_params
+                - fc_penalty_weight * total_fc_params
+            )
+            try:
+                del model, inputs, outputs, labels
+            except:
+                pass
+            if device.type == "cuda":
+                torch.cuda.empty_cache()
+            elif device.type == "mps":
+                torch.mps.empty_cache()
+            
             
             return architecture.fitness
-            
+                            
         except Exception as e:
             print(f"Error evaluating architecture: {e}", flush=True)
             architecture.fitness = 0
@@ -128,16 +147,27 @@ class GeneticAlgorithm:
             return 0
     
     def selection(self):
-        """Tournament selection"""
-        tournament_size = 3
-        selected = []
-        
+        fitness_list = [arch.fitness for arch in self.population]
+        min_fitness = min(fitness_list)
+        if min_fitness <= 0:
+            fitness_list = [(f - min_fitness + 1e-8) for f in fitness_list]
+        total_fit = sum(fitness_list)
+        probabilities = [f / total_fit for f in fitness_list]
+        cumulative_prob = []
+        running_sum = 0.0
+        for p in probabilities:
+            running_sum += p
+            cumulative_prob.append(running_sum)
+        selected_population = []
         for _ in range(self.population_size):
-            tournament = random.sample(self.population, tournament_size)
-            winner = max(tournament, key=lambda x: x.fitness)
-            selected.append(winner)
-        
-        return selected
+            r = random.random()
+            for idx, cp in enumerate(cumulative_prob):
+                if r <= cp:
+                    selected_population.append(self.population[idx])
+                    break
+
+        return selected_population
+
     
     def crossover(self, parent1, parent2):
         """Single-point crossover for architectures"""
